@@ -6,7 +6,7 @@ Custom JavaScript for **thefriedegg.com** (Webflow), loaded from this repo via j
 | Script | Used on | Loaded from |
 |---|---|---|
 | `feg/guides.js` → `feg/guides.min.js` | Guides Template (`/guides/<slug>`) | Page settings → Footer code |
-| `feg/pro-shop.js` → `feg/pro-shop.min.js` | Homepage (Pro Shop Latest + Photography sections) | Page settings → Footer code |
+| `feg/pro-shop.js` → `feg/pro-shop.min.js` | Homepage (Pro Shop Latest + Photography sections) + Courses Template (prints rail) | Page settings → Footer code |
 
 ## Deploying a change
 

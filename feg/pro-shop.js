@@ -6,6 +6,10 @@
  *   • Section / Pro Shop Photography  → [data-proshop="photography"]  (big photo + thumbnails; prints in PHOTO_HANDLES)
  * Each target names its Shopify collection in data-collection (e.g. "new-arrivals", "prints").
  *
+ * And the prints rail on the Courses Template → .proshop_course. Its "See all prints" link
+ * (.proshop_course_all) is bound to the course's Pro Shop URL field; the rail stays hidden
+ * (page head CSS) unless that URL names a collection with prints, then gets .is-ready.
+ *
  * Reads the Pro Shop's public collection JSON (no key; Shopify sends Access-Control-Allow-Origin: *).
  * Cards reuse the site's article-card classes, so Webflow styles drive the look.
  * If Shopify fails or a collection is empty, that section hides itself. A section missing from the
@@ -18,6 +22,7 @@
   var UTM = 'utm_source=thefriedegg&utm_medium=homepage&utm_campaign=pro_shop_section';
   var LATEST_COUNT = 10;
   var PHOTO_COUNT = 5;
+  var COURSE_COUNT = 8;
   // Hand-picked prints that all share one shape (5464x3070, or St Andrews' 5272x2962, which
   // differs by 0.03px at full width), so the Photography frame never changes height when switching
   // prints. Swap a handle only for a print with the same shape (width / height = 1.780).
@@ -53,8 +58,8 @@
     img.alt = alt;
   }
 
-  function productUrl(handle) {
-    return SHOP + '/products/' + encodeURIComponent(handle) + '?' + UTM;
+  function productUrl(handle, utm) {
+    return SHOP + '/products/' + encodeURIComponent(handle) + '?' + (utm || UTM);
   }
 
   // Available, photographed, non-gift-card products in the collection's own order.
@@ -126,8 +131,7 @@
       '<span class="g_clickable_text u-sr-only">' + esc(label) + '</span></a></div>';
   }
 
-  function productSlide(p) {
-    var url = productUrl(p.handle);
+  function productCard(p, url, info) {
     var tags = '';
     if (p.compare) {
       tags += '<div data-radius="tiny" class="g_article_tag_wrap u-bg-maroon u-color-primary">' +
@@ -137,12 +141,7 @@
       tags += '<div data-radius="round" class="g_article_tag_wrap u-bg-orange u-color-black">' +
         '<div class="g_article_tag_text u-text-style-tiny u-text-transform-uppercase u-weight-medium">Members only</div></div>';
     }
-    var info = '<div class="g_article_info_text u-text-style-small">' + (p.varies ? 'From ' : '') + money(p.price) + '</div>';
-    if (p.compare) {
-      info += '<div class="g_article_info_circle"></div>' +
-        '<div class="g_article_info_text u-text-style-small"><s>' + money(p.compare) + '</s></div>';
-    }
-    return '<div role="listitem" class="related_swiper_slide swiper-slide"><div class="g_article_wrap u-gap-gutter">' +
+    return '<div class="g_article_wrap u-gap-gutter">' +
       '<div data-hover="visual-scale" class="g_article_visual_wrap u-visual-wrap u-radius-small">' +
         clickable(url, p.title) +
         '<img src="' + esc(sized(p.image, 640)) + '" loading="lazy" alt="' + esc(p.title) + '" class="g_article_visual u-cover-absolute">' +
@@ -154,7 +153,16 @@
         '</div>' +
       '</div>' +
       '<div class="g_article_cta"><div class="g_article_info_wrap u-hflex-left-center u-hflex-wrap">' + info + '</div></div>' +
-      '</div></div></div>';
+      '</div></div>';
+  }
+
+  function productSlide(p) {
+    var info = '<div class="g_article_info_text u-text-style-small">' + (p.varies ? 'From ' : '') + money(p.price) + '</div>';
+    if (p.compare) {
+      info += '<div class="g_article_info_circle"></div>' +
+        '<div class="g_article_info_text u-text-style-small"><s>' + money(p.compare) + '</s></div>';
+    }
+    return '<div role="listitem" class="related_swiper_slide swiper-slide">' + productCard(p, productUrl(p.handle), info) + '</div>';
   }
 
   // The site's initRelatedSwipers (in the All Articles / Events embeds) usually initialises the
@@ -272,6 +280,42 @@
       .catch(function () { hideSection(root); });
   }
 
+  // ---------- Course profile prints ----------
+
+  // "https://proshop.thefriedegg.com/collections/<handle>" → "<handle>"; anything else → null.
+  function collectionHandle(href) {
+    var m = /^https?:\/\/proshop\.thefriedegg\.com\/collections\/([^/?#]+)/.exec(href || '');
+    return m ? decodeURIComponent(m[1]) : null;
+  }
+
+  // Prints start at a whole-dollar size, so "From $36" reads better than "From $36.00".
+  function fromPrice(n) {
+    return 'From $' + (n % 1 ? n.toFixed(2) : String(n));
+  }
+
+  function initCourse(root) {
+    var all = root.querySelector('.proshop_course_all');
+    var list = root.querySelector('.proshop_course_list');
+    var handle = all && collectionHandle(all.getAttribute('href'));
+    if (!handle || !list) return;
+    var slug = location.pathname.split('/').filter(Boolean).pop() || '';
+    var utm = 'utm_source=thefriedegg&utm_medium=course_profile&utm_campaign=course_prints&utm_content=' + encodeURIComponent(slug);
+
+    loadCollection(handle, COURSE_COUNT)
+      .then(function (prints) {
+        if (!prints.length) return;
+        list.innerHTML = prints.map(function (p) {
+          var info = '<div class="g_article_info_text u-text-style-small">' + fromPrice(p.price) + '</div>';
+          return productCard(p, productUrl(p.handle, utm), info);
+        }).join('');
+        all.href = SHOP + '/collections/' + encodeURIComponent(handle) + '?' + utm;
+        all.setAttribute('target', '_blank');
+        all.setAttribute('rel', 'noopener');
+        root.classList.add('is-ready');
+      })
+      .catch(function () {});
+  }
+
   // Targets are found by data attribute when present, otherwise by the classes the Webflow
   // components publish (headless attribute writes on these elements did not persist).
   function targets(attrSelector, fallbackSelector) {
@@ -282,6 +326,7 @@
   function boot() {
     targets('[data-proshop="latest"]', '[data-proshop-section="latest"] .related_swiper_list').forEach(initLatest);
     targets('[data-proshop="photography"]', '[data-proshop-section="photography"] .proshop_photo').forEach(initPhotography);
+    document.querySelectorAll('.proshop_course').forEach(initCourse);
     // The static category rail has no data-swiper="related" tag, so the site's init skips it.
     document.querySelectorAll('.proshop_cat_card').forEach(function (card, i) {
       if (i === 0) refreshSwiper(card.closest('.related_swiper_list'));
