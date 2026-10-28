@@ -6,9 +6,7 @@
  *   • Section / Pro Shop Photography  → [data-proshop="photography"]  (big photo + thumbnails; prints in PHOTO_HANDLES)
  * Each target names its Shopify collection in data-collection (e.g. "new-arrivals", "prints").
  *
- * And the prints rail on the Courses Template → .proshop_course. Its "See all prints" link
- * (.proshop_course_all) is bound to the course's Pro Shop URL field; the rail stays hidden
- * (page head CSS) unless that URL names a collection with prints, then gets .is-ready.
+ * And the prints ribbon on the Courses Template → [data-proshop="course"] (see initCourse).
  *
  * Reads the Pro Shop's public collection JSON (no key; Shopify sends Access-Control-Allow-Origin: *).
  * Cards reuse the site's article-card classes, so Webflow styles drive the look.
@@ -281,6 +279,10 @@
   }
 
   // ---------- Course profile prints ----------
+  // A Related Courses-style ribbon on the Courses Template ([data-proshop="course"]): Global / Eyebrow,
+  // Btn / Main "Explore All" (link bound to the course's Pro Shop URL field), arrows, and a
+  // related_swiper. Cards copy the Related Courses card markup. The ribbon stays hidden (page head CSS)
+  // until the URL names a collection with prints, then gets .is-ready.
 
   // "https://proshop.thefriedegg.com/collections/<handle>" → "<handle>"; anything else → null.
   function collectionHandle(href) {
@@ -293,25 +295,49 @@
     return 'From $' + (n % 1 ? n.toFixed(2) : String(n));
   }
 
+  function courseSlide(p, url, allUrl) {
+    return '<div role="listitem" class="related_swiper_slide swiper-slide"><div class="g_article_wrap u-gap-gutter">' +
+      '<div data-hover="visual-scale" class="g_article_visual_wrap u-visual-wrap u-radius-small">' +
+        clickable(url, p.title) +
+        '<img src="' + esc(sized(p.image, 800)) + '" loading="lazy" alt="' + esc(p.title) + '" class="g_article_visual u-cover-absolute">' +
+      '</div>' +
+      '<div class="g_article_body_wrap u-vflex-left-between u-gap-row-6 u-flex-grow"><div class="g_article_body u-vflex-left-top u-gap-row-gutter">' +
+        '<div data-radius="round" data-wf--article-tag--style="yellow" class="g_article_tag_wrap">' +
+          '<div class="g_article_tag_text u-text-style-tiny u-text-transform-uppercase u-weight-medium">Prints</div>' +
+          clickable(allUrl, 'Prints') +
+        '</div>' +
+        '<div data-wf--article-heading-link--size="medium" class="g_article_heading_wrap u-text-style-h4 w-variant-4b7f610e-ca0c-31e1-ceac-9256eeef68d6">' +
+          '<h3 class="g_article_heading u-line-clamp-3">' + esc(p.title) + '</h3>' + clickable(url, p.title) +
+        '</div>' +
+      '</div>' +
+      '<div class="g_article_info_wrap u-hflex-left-center u-hflex-wrap">' +
+        '<div class="g_article_info_text u-text-style-small">' + fromPrice(p.price) + '</div>' +
+      '</div></div></div></div>';
+  }
+
   function initCourse(root) {
-    var all = root.querySelector('.proshop_course_all');
-    var list = root.querySelector('.proshop_course_list');
-    var handle = all && collectionHandle(all.getAttribute('href'));
+    var explore = root.querySelector('.related_header_nav_wrap a');
+    var list = root.querySelector('.related_swiper_list');
+    var eyebrow = root.querySelector('.g_eyebrow_text');
+    var handle = explore && collectionHandle(explore.getAttribute('href'));
     if (!handle || !list) return;
     var slug = location.pathname.split('/').filter(Boolean).pop() || '';
     var utm = 'utm_source=thefriedegg&utm_medium=course_profile&utm_campaign=course_prints&utm_content=' + encodeURIComponent(slug);
+    var allUrl = SHOP + '/collections/' + encodeURIComponent(handle) + '?' + utm;
 
     loadCollection(handle, COURSE_COUNT)
       .then(function (prints) {
         if (!prints.length) return;
         list.innerHTML = prints.map(function (p) {
-          var info = '<div class="g_article_info_text u-text-style-small">' + fromPrice(p.price) + '</div>';
-          return productCard(p, productUrl(p.handle, utm), info);
+          return courseSlide(p, productUrl(p.handle, utm), allUrl);
         }).join('');
-        all.href = SHOP + '/collections/' + encodeURIComponent(handle) + '?' + utm;
-        all.setAttribute('target', '_blank');
-        all.setAttribute('rel', 'noopener');
+        explore.href = allUrl;
+        explore.setAttribute('target', '_blank');
+        explore.setAttribute('rel', 'noopener');
+        // The eyebrow is bound to the course name in Webflow; "Lahinch Golf Club (Old Course) Prints".
+        if (eyebrow && !/ prints$/i.test(eyebrow.textContent)) eyebrow.textContent = eyebrow.textContent.trim() + ' Prints';
         root.classList.add('is-ready');
+        refreshSwiper(list);
       })
       .catch(function () {});
   }
@@ -326,7 +352,7 @@
   function boot() {
     targets('[data-proshop="latest"]', '[data-proshop-section="latest"] .related_swiper_list').forEach(initLatest);
     targets('[data-proshop="photography"]', '[data-proshop-section="photography"] .proshop_photo').forEach(initPhotography);
-    document.querySelectorAll('.proshop_course').forEach(initCourse);
+    document.querySelectorAll('[data-proshop="course"]').forEach(initCourse);
     // The static category rail has no data-swiper="related" tag, so the site's init skips it.
     document.querySelectorAll('.proshop_cat_card').forEach(function (card, i) {
       if (i === 0) refreshSwiper(card.closest('.related_swiper_list'));
