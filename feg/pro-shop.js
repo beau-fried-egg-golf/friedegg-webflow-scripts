@@ -6,6 +6,11 @@
  *   • Section / Pro Shop Photography  → [data-proshop="photography"]  (big photo + thumbnails; prints in PHOTO_HANDLES)
  * Each target names its Shopify collection in data-collection (e.g. "new-arrivals", "prints").
  *
+ * Latest can be overridden from the admin (Pro Shop › Homepage, table public.proshop_homepage):
+ * the team's picked products in their order, and a heading in place of "Latest". Read through
+ * the public RPC proshop_homepage_public(). Nothing picked, every pick sold out, or the RPC slow /
+ * unreachable → New Arrivals and "Latest", exactly as before.
+ *
  * And the prints ribbon on the Courses Template → [data-proshop="course"] (see initCourse).
  *
  * Reads the Pro Shop's public collection JSON (no key; Shopify sends Access-Control-Allow-Origin: *).
@@ -19,6 +24,13 @@
   var SHOP = 'https://proshop.thefriedegg.com';
   var UTM = 'utm_source=thefriedegg&utm_medium=homepage&utm_campaign=pro_shop_section';
   var LATEST_COUNT = 10;
+  // Admin overrides (prod Supabase; the publishable key is public by design). A test page can set
+  // window.FEG_PROSHOP_SETTINGS = { url, key } before this script to read another project.
+  var SETTINGS = window.FEG_PROSHOP_SETTINGS || {
+    url: 'https://jbkitzhtzblqvqkuwskg.supabase.co',
+    key: 'sb_publishable_VcNGhlK7XY1krClBfTS0ag_TE2YkrBc'
+  };
+  var SETTINGS_TIMEOUT_MS = 2500;
   var PHOTO_COUNT = 5;
   var COURSE_COUNT = 8;
   // Hand-picked prints that all share one shape (5464x3070, or St Andrews' 5272x2962, which
@@ -105,15 +117,35 @@
       }).map(function (p) {
         var prices = p.variants.filter(function (v) { return v.available; }).map(function (v) { return v.price / 100; });
         var low = Math.min.apply(null, prices);
+        var compare = Math.max.apply(null, p.variants.map(function (v) { return (v.compare_at_price || 0) / 100; }));
         return {
           title: p.title,
           handle: p.handle,
           image: (p.images[0].indexOf('//') === 0 ? 'https:' : '') + p.images[0],
           price: low,
-          varies: prices.some(function (x) { return x !== low; })
+          varies: prices.some(function (x) { return x !== low; }),
+          compare: compare > low ? compare : null,
+          membersOnly: (p.tags || []).indexOf('FEGC Shop') > -1
         };
       });
     });
+  }
+
+  // The admin's homepage settings, or null (not set, slow, or unreachable). Fetched once per page.
+  var settingsPromise = null;
+  function loadSettings() {
+    if (settingsPromise) return settingsPromise;
+    var request = fetch(SETTINGS.url + '/rest/v1/rpc/proshop_homepage_public', {
+      method: 'POST',
+      credentials: 'omit',
+      headers: { apikey: SETTINGS.key, 'Content-Type': 'application/json' },
+      body: '{}'
+    })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .catch(function () { return null; });
+    var timeout = new Promise(function (resolve) { setTimeout(function () { resolve(null); }, SETTINGS_TIMEOUT_MS); });
+    settingsPromise = Promise.race([request, timeout]);
+    return settingsPromise;
   }
 
   function hideSection(el) {
@@ -199,7 +231,21 @@
   }
 
   function initLatest(list) {
-    loadCollection(list.getAttribute('data-collection') || 'new-arrivals', LATEST_COUNT)
+    var collection = list.getAttribute('data-collection') || 'new-arrivals';
+    loadSettings()
+      .then(function (settings) {
+        var section = list.closest('section') || document;
+        var heading = section.querySelector('.related_header_wrap .g_eyebrow_text');
+        if (heading && settings && typeof settings.latest_heading === 'string' && settings.latest_heading) {
+          heading.textContent = settings.latest_heading;
+        }
+        var handles = settings && Array.isArray(settings.handles) ? settings.handles.slice(0, 20) : [];
+        if (!handles.length) return loadCollection(collection, LATEST_COUNT);
+        // Only the team's picks, in their order; if none of them can be shown, New Arrivals.
+        return loadProducts(handles).then(function (picked) {
+          return picked.length ? picked : loadCollection(collection, LATEST_COUNT);
+        });
+      })
       .then(function (products) {
         if (!products.length) return hideSection(list);
         list.innerHTML = products.map(productSlide).join('');
